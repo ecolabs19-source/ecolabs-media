@@ -1,0 +1,39 @@
+name: Monthly video cleanup
+
+# Deletes videos in videos/ that were added more than 30 days ago.
+# Metricool keeps its own copy of every scheduled video, so published posts are not affected.
+on:
+  schedule:
+    - cron: "17 12 1 * *"   # 1st of each month, 09:17 in Brazil (12:17 UTC)
+  workflow_dispatch: {}      # can also be run by hand from the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Remove videos older than 30 days
+        run: |
+          cutoff=$(date -d '30 days ago' +%s)
+          removed=0
+          shopt -s nullglob
+          for f in videos/*.mp4 videos/*.mov videos/*.wav videos/*.mp3; do
+            added=$(git log --diff-filter=A --format=%ct -1 -- "$f")
+            if [ -n "$added" ] && [ "$added" -lt "$cutoff" ]; then
+              echo "Removing $f (added $(date -d @$added +%F))"
+              git rm -q "$f"
+              removed=$((removed+1))
+            fi
+          done
+          echo "Removed $removed file(s)"
+          if [ "$removed" -gt 0 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Monthly cleanup: remove $removed video(s) older than 30 days"
+            git push
+          fi
